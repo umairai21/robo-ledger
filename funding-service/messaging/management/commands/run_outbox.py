@@ -1,5 +1,4 @@
 import logging
-import os
 
 import redis
 from django.conf import settings
@@ -7,7 +6,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
 from messaging.outbox import publish_batch
-from messaging.worker import Stopper, heartbeat
+from messaging.worker import Stopper, env_duration, heartbeat
 
 log = logging.getLogger(__name__)
 
@@ -20,7 +19,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--poll-interval",
             type=float,
-            default=float(os.environ.get("OUTBOX_POLL_INTERVAL", "0.5")),
+            default=env_duration("OUTBOX_POLL_INTERVAL", "500ms"),
         )
 
     def handle(self, *args, batch_size: int, poll_interval: float, **options) -> None:

@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import signal
 import time
 from pathlib import Path
@@ -35,3 +36,20 @@ def heartbeat() -> None:
         HEARTBEAT_FILE.touch()
     except OSError:
         pass
+
+
+_DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m)?\s*$")
+_UNITS = {"ms": 0.001, "s": 1.0, "m": 60.0, None: 1.0}
+
+
+def parse_duration(raw: str) -> float:
+    """Seconds from "500ms", "2s", "1m" or a bare number of seconds - the same .env values
+    the Go service reads with time.ParseDuration."""
+    match = _DURATION.match(raw)
+    if not match:
+        raise ValueError(f"invalid duration {raw!r} (use e.g. 500ms, 2s, 1m)")
+    return float(match.group(1)) * _UNITS[match.group(2)]
+
+
+def env_duration(key: str, default: str) -> float:
+    return parse_duration(os.environ.get(key) or default)

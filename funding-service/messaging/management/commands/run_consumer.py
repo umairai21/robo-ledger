@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
 from messaging.consumer import GROUP, consume_once, ensure_group
-from messaging.worker import Stopper, heartbeat
+from messaging.worker import Stopper, env_duration, heartbeat
 
 log = logging.getLogger(__name__)
 
@@ -24,7 +24,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reclaim-idle-ms",
             type=int,
-            default=int(os.environ.get("CONSUMER_RECLAIM_IDLE_MS", "30000")),
+            default=int(env_duration("CONSUMER_RECLAIM_IDLE", "30s") * 1000),
         )
 
     def handle(self, *args, consumer_name: str, reclaim_idle_ms: int, **options) -> None:
