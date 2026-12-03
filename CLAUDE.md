@@ -63,9 +63,14 @@ Buy 0.6 VTI for 600 AED:
 
 ## Repo layout
 ```
-funding-service/   Django project (config/) + apps: ledger/ (models, services, tests)
-trading-service/   Go module, cmd-less: main.go + internal/{prices,orders,events,rebalance}
-docker-compose.yml postgres, redis, funding, trading
+funding-service/   Django project (config/) + apps: ledger/ (postings, trades, integrity),
+                   funding/ (users, deposits, webhook, portfolio), messaging/ (outbox relay, consumer)
+trading-service/   Go module, cmd-less: main.go + internal/{config,prices,orders,rebalance,store,
+                   events,trading,httpapi,testdb}
+docs/events.md     Redis Stream contract (keep both services consistent with it)
+tests/e2e/         end-to-end + resilience tests against the compose stack
+scripts/           demo.sh, fake_provider.py
+docker-compose.yml postgres, redis, funding, funding-outbox, funding-consumer, trading
 .github/workflows/ci.yml
 ```
 
@@ -79,10 +84,15 @@ docker-compose.yml postgres, redis, funding, trading
 
 ## Commands
 ```
-make up            # docker compose up --build
-make test          # python + go tests
-make test-py       # cd funding-service && pytest
-make test-go       # cd trading-service && go test ./...
+make up              # docker compose up --build (cp .env.example .env first)
+make test            # python + go tests (DB/Redis integration tests skip unless configured)
+make test-py         # cd funding-service && pytest
+make test-go         # cd trading-service && go test ./...
+make test-all        # throwaway Postgres/Redis (docker-compose.test.yml) + every test
+make lint            # ruff check/format, go vet, gofmt
+make e2e             # tests/e2e against the running stack
+make e2e-resilience  # stops/starts containers mid-flow
+./scripts/demo.sh    # curl + jq walkthrough
 ```
 
 ## Build order (roadmap)
@@ -90,4 +100,4 @@ make test-go       # cd trading-service && go test ./...
 - [x] Day 1: accounts API, deposit API, payment webhook + idempotency, outbox write, fake provider script
 - [x] Day 2: outbox worker → Redis Streams; Go consumer, price client (cache + timeout + retry), order fills
 - [x] Day 3: OrderFilled consumer → trade postings, portfolio endpoint, rebalancer
-- [ ] Day 4: integration tests across services, README diagram + trade-offs, demo script/GIF
+- [x] Day 4: integration tests across services, README diagram + trade-offs, demo script/GIF
