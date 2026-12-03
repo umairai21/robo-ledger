@@ -12,6 +12,7 @@ INSTALLED_APPS = [
     "django.contrib.auth",
     "rest_framework",
     "ledger",
+    "funding",
 ]
 
 MIDDLEWARE = [
@@ -46,6 +47,8 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 EVENTS_STREAM = "events"
 
 REST_FRAMEWORK = {
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
