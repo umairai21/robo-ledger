@@ -110,11 +110,21 @@ func run(log *slog.Logger) error {
 		}, log.With("component", "pending-retrier"))
 	})
 
+	rebalanceNow := func(ctx context.Context) (any, error) {
+		return svc.RebalanceAll(ctx, cfg.RebalanceThreshold)
+	}
+	spawn("rebalancer", func(ctx context.Context) {
+		every(ctx, cfg.RebalanceInterval, func(ctx context.Context) error {
+			_, err := rebalanceNow(ctx)
+			return err
+		}, log.With("component", "rebalancer"))
+	})
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(httpapi.Deps{
 			Prices: provider, PriceSetter: setter, AdminEnabled: cfg.AdminEnabled,
-			Log: log.With("component", "http"),
+			Rebalance: rebalanceNow, Log: log.With("component", "http"),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
