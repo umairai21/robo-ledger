@@ -46,6 +46,7 @@ TIME_ZONE = "UTC"
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 EVENTS_STREAM = "events"
+TRADING_URL = os.environ.get("TRADING_URL", "http://localhost:8080")
 
 REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
