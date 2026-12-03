@@ -1,0 +1,18 @@
+# Throwaway dependencies for `make test-all` (integration tests). Not part of the app stack.
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_DB: robo, POSTGRES_USER: robo, POSTGRES_PASSWORD: robo }
+    ports: ["${TEST_PG_PORT:-55432}:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U robo"]
+      interval: 2s
+      retries: 20
+  redis:
+    image: redis:7
+    ports: ["${TEST_REDIS_PORT:-56379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 20

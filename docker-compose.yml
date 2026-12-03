@@ -1,3 +1,24 @@
+# Full stack: `cp .env.example .env && make up`.
+# Postgres and Redis are deliberately not published on host ports (no clash with a local
+# install). Use `docker compose exec postgres psql -U robo` / `docker compose exec redis redis-cli`.
+
+x-funding: &funding
+  build: ./funding-service
+  env_file: .env
+  environment:
+    POSTGRES_HOST: postgres
+    REDIS_URL: redis://redis:6379/0
+    TRADING_URL: http://trading:8080
+  restart: unless-stopped
+
+x-worker-healthcheck: &worker-healthcheck
+  # Workers touch /tmp/worker-heartbeat every loop; stale for 30s => unhealthy.
+  test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(time.time() - os.path.getmtime('/tmp/worker-heartbeat') > 30)"]
+  interval: 5s
+  timeout: 3s
+  retries: 3
+  start_period: 10s
+
 services:
   postgres:
     image: postgres:16
@@ -5,37 +26,50 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-robo}
       POSTGRES_USER: ${POSTGRES_USER:-robo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-robo}
-    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-robo}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-robo} -d ${POSTGRES_DB:-robo}"]
       interval: 3s
-      retries: 10
+      timeout: 3s
+      retries: 20
 
   redis:
     image: redis:7
-    ports: ["6379:6379"]
+    command: ["redis-server", "--appendonly", "yes"] # streams survive a Redis restart
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
   funding:
-    build: ./funding-service
-    env_file: .env
-    environment:
-      POSTGRES_HOST: postgres
-      REDIS_URL: redis://redis:6379/0
-    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
-    ports: ["8000:8000"]
+    <<: *funding
+    command: sh -c "python manage.py migrate --noinput && exec gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --access-logfile -"
+    ports: ["${FUNDING_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
     depends_on:
       postgres: { condition: service_healthy }
-      redis: { condition: service_started }
+      redis: { condition: service_healthy }
 
   funding-outbox:
-    build: ./funding-service
-    env_file: .env
-    environment:
-      POSTGRES_HOST: postgres
-      REDIS_URL: redis://redis:6379/0
+    <<: *funding
     command: python manage.py run_outbox
+    healthcheck: *worker-healthcheck
     depends_on:
-      funding: { condition: service_started }
+      funding: { condition: service_healthy } # migrations have run
+
+  funding-consumer:
+    <<: *funding
+    command: python manage.py run_consumer
+    healthcheck: *worker-healthcheck
+    depends_on:
+      funding: { condition: service_healthy }
 
   trading:
     build: ./trading-service
@@ -43,7 +77,18 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgres://${POSTGRES_USER:-robo}:${POSTGRES_PASSWORD:-robo}@postgres:5432/${POSTGRES_DB:-robo}?sslmode=disable
-    ports: ["8080:8080"]
+    ports: ["${TRADING_PORT:-8080}:8080"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/trading-service", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
     depends_on:
       postgres: { condition: service_healthy }
-      redis: { condition: service_started }
+      redis: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
