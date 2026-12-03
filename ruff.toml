@@ -1,0 +1,13 @@
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/**", "**/.venv/**"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ", "RUF"]
+ignore = [
+  "RUF012",  # DRF/Django class attributes (Meta.fields etc.) are fine as plain lists
+  "DJ008",   # no Django admin, so __str__ on every model adds nothing
+]
+
+[lint.isort]
+known-first-party = ["config", "ledger", "funding", "messaging"]

@@ -1,4 +1,6 @@
 """Ledger domain logic. The ONLY place that creates postings."""
+
+import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -58,7 +60,9 @@ def post_transaction(
         raise UnbalancedTransaction(f"legs do not net to zero per asset: {unbalanced}")
 
     with transaction.atomic():
-        txn = LedgerTransaction.objects.create(kind=kind, reference=reference, metadata=metadata or {})
+        txn = LedgerTransaction.objects.create(
+            kind=kind, reference=reference, metadata=metadata or {}
+        )
         Posting.objects.bulk_create(
             [Posting(transaction=txn, account=leg.account, amount=leg.amount) for leg in legs]
         )
@@ -74,3 +78,40 @@ def balance(account: Account) -> Decimal:
     """Balances are derived from postings, never stored."""
     total = account.postings.aggregate(total=Sum("amount"))["total"]
     return total if total is not None else Decimal("0")
+
+
+# --- Accounts -------------------------------------------------------------------------------
+
+AED = "AED"
+SUPPORTED_TICKERS: tuple[str, ...] = ("VTI", "BND")
+
+INCOMING_PAYMENTS = "incoming_payments"
+BROKER_CLEARING = "broker_clearing"
+BROKER_INVENTORY = "broker_inventory"
+USER_CASH = "cash"
+USER_HOLDINGS = "holdings"
+
+
+def system_account(name: str, asset: str) -> Account:
+    """Idempotent: system accounts are seeded by migration, created lazily for new tickers."""
+    account, _ = Account.objects.get_or_create(
+        owner_id=None, name=name, asset=asset, defaults={"kind": Account.Kind.SYSTEM}
+    )
+    return account
+
+
+def user_cash_account(user_id: uuid.UUID | str) -> Account:
+    account, _ = Account.objects.get_or_create(
+        owner_id=user_id, name=USER_CASH, asset=AED, defaults={"kind": Account.Kind.USER_CASH}
+    )
+    return account
+
+
+def user_holding_account(user_id: uuid.UUID | str, ticker: str) -> Account:
+    account, _ = Account.objects.get_or_create(
+        owner_id=user_id,
+        name=USER_HOLDINGS,
+        asset=ticker,
+        defaults={"kind": Account.Kind.USER_HOLDING},
+    )
+    return account

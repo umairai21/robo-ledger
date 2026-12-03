@@ -5,7 +5,19 @@ import pytest
 from django.db import IntegrityError
 
 from ledger.models import Account, OutboxEvent, Posting
-from ledger.services import Event, Leg, UnbalancedTransaction, balance, post_transaction
+from ledger.services import (
+    BROKER_CLEARING,
+    BROKER_INVENTORY,
+    INCOMING_PAYMENTS,
+    Event,
+    Leg,
+    UnbalancedTransaction,
+    balance,
+    post_transaction,
+    system_account,
+    user_cash_account,
+    user_holding_account,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -17,15 +29,12 @@ def user_id():
 
 @pytest.fixture
 def accounts(user_id):
-    def acc(name, asset, kind, owner=None):
-        return Account.objects.create(owner_id=owner, name=name, asset=asset, kind=kind)
-
     return {
-        "incoming": acc("incoming_payments", "AED", Account.Kind.SYSTEM),
-        "clearing": acc("broker_clearing", "AED", Account.Kind.SYSTEM),
-        "inventory_vti": acc("broker_inventory", "VTI", Account.Kind.SYSTEM),
-        "cash": acc("cash", "AED", Account.Kind.USER_CASH, user_id),
-        "vti": acc("holdings", "VTI", Account.Kind.USER_HOLDING, user_id),
+        "incoming": system_account(INCOMING_PAYMENTS, "AED"),
+        "clearing": system_account(BROKER_CLEARING, "AED"),
+        "inventory_vti": system_account(BROKER_INVENTORY, "VTI"),
+        "cash": user_cash_account(user_id),
+        "vti": user_holding_account(user_id, "VTI"),
     }
 
 
@@ -56,7 +65,10 @@ def test_unbalanced_transaction_is_rejected_and_writes_nothing(accounts):
         post_transaction(
             kind="deposit",
             reference="bad:1",
-            legs=[Leg(accounts["incoming"], Decimal("-1000")), Leg(accounts["cash"], Decimal("999"))],
+            legs=[
+                Leg(accounts["incoming"], Decimal("-1000")),
+                Leg(accounts["cash"], Decimal("999")),
+            ],
         )
     assert Posting.objects.count() == 0
 
@@ -89,4 +101,13 @@ def test_cross_asset_legs_do_not_net_against_each_other(accounts):
             kind="trade",
             reference="order:bad",
             legs=[Leg(accounts["cash"], Decimal("-600")), Leg(accounts["vti"], Decimal("600"))],
+        )
+
+
+def test_system_accounts_are_seeded_and_unique():
+    assert Account.objects.filter(owner_id=None, name=INCOMING_PAYMENTS, asset="AED").count() == 1
+    assert system_account(INCOMING_PAYMENTS, "AED") == system_account(INCOMING_PAYMENTS, "AED")
+    with pytest.raises(IntegrityError):
+        Account.objects.create(
+            owner_id=None, name=INCOMING_PAYMENTS, asset="AED", kind=Account.Kind.SYSTEM
         )

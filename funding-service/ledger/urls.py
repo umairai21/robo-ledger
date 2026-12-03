@@ -1,4 +1,3 @@
-from django.urls import path
 
 # Day 1: deposits, payment webhook, accounts. Day 3: portfolio.
 urlpatterns: list = [
