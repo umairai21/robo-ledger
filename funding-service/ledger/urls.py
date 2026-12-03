@@ -1,6 +1,7 @@
-# Day 1: deposits, payment webhook, accounts. Day 3: portfolio.
-urlpatterns: list = [
-    # path("deposits", views.DepositCreateView.as_view()),
-    # path("webhooks/payments", views.PaymentWebhookView.as_view()),
-    # path("portfolio", views.PortfolioView.as_view()),
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path("ledger/integrity", views.IntegrityView.as_view()),
 ]

@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from django.db import transaction
-from django.db.models import Sum
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Sum
 
 from .models import Account, LedgerTransaction, OutboxEvent, Posting
 
@@ -115,3 +115,125 @@ def user_holding_account(user_id: uuid.UUID | str, ticker: str) -> Account:
         defaults={"kind": Account.Kind.USER_HOLDING},
     )
     return account
+
+
+# --- Trades ---------------------------------------------------------------------------------
+
+AED_PLACES = Decimal("0.01")
+QTY_PLACES = Decimal("0.00000001")
+
+
+class InvalidTrade(LedgerError):
+    pass
+
+
+@dataclass(frozen=True)
+class TradeFill:
+    """An OrderFilled event, already parsed into Decimals."""
+
+    order_id: str
+    user_id: str
+    ticker: str
+    side: str  # BUY | SELL
+    quantity: Decimal
+    price_aed: Decimal
+    notional_aed: Decimal
+    event_id: str = ""
+    filled_at: str = ""
+
+
+def _has_places(value: Decimal, places: Decimal) -> bool:
+    return value == value.quantize(places)
+
+
+def trade_legs(fill: TradeFill) -> list[Leg]:
+    """BUY: user cash -> broker clearing (AED), broker inventory -> user holdings (shares).
+    SELL is the exact mirror. Each asset nets to zero on its own."""
+    if fill.side not in ("BUY", "SELL"):
+        raise InvalidTrade(f"unknown side {fill.side!r}")
+    if fill.quantity <= 0 or not _has_places(fill.quantity, QTY_PLACES):
+        raise InvalidTrade(f"quantity {fill.quantity} must be positive with <= 8dp")
+    if fill.notional_aed <= 0 or not _has_places(fill.notional_aed, AED_PLACES):
+        raise InvalidTrade(f"notional {fill.notional_aed} must be positive with <= 2dp")
+    sign = Decimal(1) if fill.side == "BUY" else Decimal(-1)
+    cash, qty = fill.notional_aed * sign, fill.quantity * sign
+    return [
+        Leg(user_cash_account(fill.user_id), -cash),
+        Leg(system_account(BROKER_CLEARING, AED), cash),
+        Leg(system_account(BROKER_INVENTORY, fill.ticker), -qty),
+        Leg(user_holding_account(fill.user_id, fill.ticker), qty),
+    ]
+
+
+def record_trade(fill: TradeFill) -> LedgerTransaction | None:
+    """Post a filled order to the ledger. Idempotent: the `order:<id>` reference is unique, so
+    a redelivered OrderFilled returns None instead of posting twice."""
+    reference = f"order:{fill.order_id}"
+    if LedgerTransaction.objects.filter(reference=reference).exists():
+        return None
+    try:
+        with transaction.atomic():
+            return post_transaction(
+                kind=LedgerTransaction.Kind.TRADE,
+                reference=reference,
+                legs=trade_legs(fill),
+                metadata={
+                    "order_id": fill.order_id,
+                    "event_id": fill.event_id,
+                    "ticker": fill.ticker,
+                    "side": fill.side,
+                    "price_aed": f"{fill.price_aed:.2f}",
+                    "filled_at": fill.filled_at,
+                },
+            )
+    except IntegrityError:
+        # A concurrent consumer posted the same order between our check and insert.
+        if LedgerTransaction.objects.filter(reference=reference).exists():
+            return None
+        raise
+
+
+# --- Integrity ------------------------------------------------------------------------------
+
+
+def integrity_report() -> dict[str, Any]:
+    """Re-check the ledger invariants over every transaction (read-only).
+
+    - every transaction has >= 2 postings
+    - postings net to zero per asset within each transaction
+    """
+    unbalanced = (
+        Posting.objects.values("transaction_id", "transaction__reference", "account__asset")
+        .annotate(total=Sum("amount"))
+        .exclude(total=0)
+    )
+    too_few = (
+        LedgerTransaction.objects.annotate(n=Count("postings"))
+        .filter(n__lt=2)
+        .values("id", "reference", "n")
+    )
+    violations: list[dict[str, Any]] = [
+        {
+            "transaction_id": str(row["transaction_id"]),
+            "reference": row["transaction__reference"],
+            "problem": "unbalanced",
+            "asset": row["account__asset"],
+            "net": str(row["total"]),
+        }
+        for row in unbalanced
+    ]
+    violations += [
+        {
+            "transaction_id": str(row["id"]),
+            "reference": row["reference"],
+            "problem": "fewer_than_two_postings",
+            "postings": row["n"],
+        }
+        for row in too_few
+    ]
+    return {
+        "ok": not violations,
+        "transactions_checked": LedgerTransaction.objects.count(),
+        "postings_checked": Posting.objects.count(),
+        "violations": violations,
+    }
