@@ -27,6 +27,16 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }
 
+  funding-outbox:
+    build: ./funding-service
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      REDIS_URL: redis://redis:6379/0
+    command: python manage.py run_outbox
+    depends_on:
+      funding: { condition: service_started }
+
   trading:
     build: ./trading-service
     env_file: .env
