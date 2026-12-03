@@ -45,12 +45,12 @@ def main() -> int:
 
     email = f"demo-{uuid.uuid4().hex[:8]}@example.com"
     code, user = call("POST", "/api/users", {"email": email, "plan": args.plan})
-    print(f"create user      -> {code} {user}")
+    print(f"{'create user':<27}-> {code} {user}")
     if code != 201:
         return 1
 
     code, deposit = call("POST", "/api/deposits", {"user_id": user["id"], "amount": args.amount})
-    print(f"create deposit   -> {code} {deposit}")
+    print(f"{'create deposit':<27}-> {code} {deposit}")
     if code != 201:
         return 1
 
@@ -61,7 +61,7 @@ def main() -> int:
     }
     for attempt in ("webhook #1", "webhook #2 (same event_id)"):
         code, body = call("POST", "/api/webhooks/payments", event)
-        print(f"{attempt:<17}-> {code} {body}")
+        print(f"{attempt:<27}-> {code} {body}")
 
     print(f"\nuser_id={user['id']}")
     return 0
