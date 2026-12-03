@@ -38,7 +38,11 @@ make test
 - **Postings must sum to zero per asset.** Trades go through clearing accounts so AED and shares never net against each other.
 - **Transactional outbox instead of publishing directly.** Writing the event in the same DB transaction as the ledger means a crash can't leave money recorded with no event sent.
 - **One Postgres instance, separate schemas per service.** Simpler to run locally; in production each service would own its own database.
-- _(add more as you build)_
+- **Webhook idempotency = unique `event_id` row + row lock, in one transaction.** The `processed_webhooks` insert, the deposit `SELECT ... FOR UPDATE`, the postings and the outbox row commit together. Concurrent duplicates block on the unique index and then see "already processed"; different event ids for the same deposit serialise on the row lock and only a `PENDING` deposit can change state. The `deposit:<id>` ledger reference is a third backstop.
+- **Unknown deposit → 404 and the idempotency row rolls back.** Otherwise a webhook that raced ahead of our own DB write would be marked "processed" forever and silently lost.
+- **Terminal deposits answer 200 `ignored`, not 4xx.** Providers retry on non-2xx; a late "succeeded" for an already-completed or failed deposit must not be retried forever, and must not credit twice.
+- **Money crosses the wire as strings** (`"1000.00"`). The API rejects JSON numbers for amounts so no float ever touches a balance.
+- **System accounts get a partial unique index.** Postgres treats `NULL` owner ids as distinct, so `UNIQUE(owner_id, name, asset)` alone would allow two `incoming_payments` accounts. They are seeded by a data migration; per-ticker inventory accounts are created lazily with `get_or_create`.
 
 ## What I'd do next
 Auth (JWT), Kubernetes manifests, OpenTelemetry tracing, balance snapshots, a real broker sandbox.

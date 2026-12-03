@@ -87,7 +87,7 @@ make test-go       # cd trading-service && go test ./...
 
 ## Build order (roadmap)
 - [x] Day 0: scaffold, ledger models, post_transaction with zero-sum invariant, health endpoints, CI
-- [ ] Day 1: accounts API, deposit API, payment webhook + idempotency, outbox write, fake provider script
+- [x] Day 1: accounts API, deposit API, payment webhook + idempotency, outbox write, fake provider script
 - [ ] Day 2: outbox worker → Redis Streams; Go consumer, price client (cache + timeout + retry), order fills
 - [ ] Day 3: OrderFilled consumer → trade postings, portfolio endpoint, rebalancer
 - [ ] Day 4: integration tests across services, README diagram + trade-offs, demo script/GIF
