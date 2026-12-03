@@ -4,3 +4,5 @@ psycopg[binary]>=3.1
 redis>=5.0
 pytest>=8
 pytest-django>=4.8
+gunicorn>=23
+fakeredis>=2.26

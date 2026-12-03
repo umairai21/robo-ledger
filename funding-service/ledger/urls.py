@@ -1,4 +1,3 @@
-
 # Day 1: deposits, payment webhook, accounts. Day 3: portfolio.
 urlpatterns: list = [
     # path("deposits", views.DepositCreateView.as_view()),
