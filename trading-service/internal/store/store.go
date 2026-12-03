@@ -176,8 +176,21 @@ func UserIDs(ctx context.Context, q Querier) ([]string, error) {
 // --- positions ------------------------------------------------------------------------------
 
 // AddPosition adds delta (negative for sells) to the user's position. The CHECK constraint
-// rejects anything that would go below zero.
+// rejects anything that would go below zero. Sells use a plain UPDATE: with INSERT ... ON
+// CONFLICT, Postgres checks the CHECK constraint against the proposed (negative) row first.
 func AddPosition(ctx context.Context, q Querier, userID, ticker string, delta decimal.Decimal) error {
+	if delta.IsNegative() {
+		tag, err := q.Exec(ctx,
+			`UPDATE trading.positions SET quantity = quantity + $3::numeric, updated_at = now()
+			  WHERE user_id = $1 AND ticker = $2`, userID, ticker, delta.String())
+		if err != nil {
+			return fmt.Errorf("reduce position %s/%s: %w", userID, ticker, err)
+		}
+		if tag.RowsAffected() != 1 {
+			return fmt.Errorf("reduce position %s/%s: no position to sell", userID, ticker)
+		}
+		return nil
+	}
 	_, err := q.Exec(ctx,
 		`INSERT INTO trading.positions (user_id, ticker, quantity) VALUES ($1, $2, $3::numeric)
 		 ON CONFLICT (user_id, ticker)
@@ -396,4 +409,21 @@ func UnpublishedCount(ctx context.Context, q Querier) (int, error) {
 		return 0, fmt.Errorf("count outbox: %w", err)
 	}
 	return n, nil
+}
+
+// AllTickers lists every ticker in any plan or any open position.
+func AllTickers(ctx context.Context, q Querier) ([]string, error) {
+	rows, err := q.Query(ctx, `
+		SELECT jsonb_object_keys(plan) FROM trading.user_plans
+		UNION
+		SELECT ticker FROM trading.positions WHERE quantity > 0
+		ORDER BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("all tickers: %w", err)
+	}
+	t, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("scan tickers: %w", err)
+	}
+	return t, nil
 }
