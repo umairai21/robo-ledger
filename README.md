@@ -1,11 +1,67 @@
 # robo-ledger
 
-A mini robo-advisor backend. A user deposits money and picks a risk plan. The system invests it in
-fractional ETF shares, then keeps the portfolio on target as prices move.
+[![CI](https://github.com/umairai21/robo-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/umairai21/robo-ledger/actions/workflows/ci.yml)
 
-It is built to practise what real fintech backends need: **double-entry accounting, idempotent
-payment webhooks, transactional-outbox messaging, event-driven microservices (Python + Go), and
-resilience against flaky third-party APIs**, with tests that prove each of those properties.
+A mini robo-advisor backend. A customer deposits money and picks a risk plan (say 60% stocks /
+40% bonds). The system invests the money in fractional ETF shares, then rebalances the portfolio
+when prices drift.
+
+The features are deliberately small. The point is the **production habits a fintech backend
+needs**, each backed by tests:
+
+- **Double-entry ledger.** Every money movement is a set of postings that sum to zero per asset. Balances are derived, never stored, and the database rejects edits to history.
+- **Idempotent payment webhooks.** The same bank event can arrive twice, or concurrently, and the customer is credited exactly once.
+- **Transactional outbox.** Ledger changes and the events announcing them commit together, so a crash can't lose or invent an event.
+- **Event-driven microservices.** A Python service and a Go service talk only through a Redis Stream, with at-least-once delivery and idempotent consumers.
+- **Resilience to flaky third parties.** The price API gets timeouts, retries with backoff and a cache. When it's down, orders wait in `PENDING_PRICE` and nothing is lost.
+
+![Live demo: customer app on the left, the backend's view on the right](docs/demo.png)
+
+*The built-in demo UI. Left: the customer's app. Right: each step of the latest deposit, a
+plain-English feed of what the backend just did, and the raw ledger, orders and outbox.*
+
+## Tech stack
+
+| Part | Built with |
+|---|---|
+| **funding-service** (accounts, deposits, ledger, webhook, portfolio) | Python 3.12 · Django 5 · Django REST Framework · gunicorn |
+| **trading-service** (prices, orders, rebalancer) | Go 1.22 · stdlib `net/http` · `log/slog` · pgx · go-redis · shopspring/decimal |
+| **Storage & messaging** | PostgreSQL 16 (one schema per service) · Redis 7 Streams + price cache |
+| **Prices** | Finnhub API, or a deterministic offline fake feed (the default) |
+| **Quality** | pytest · Go tests incl. `-race` · end-to-end + container-restart tests · ruff · GitHub Actions |
+| **Demo UI** | One static HTML page with no framework or build step, served by Django |
+
+## Quick start
+
+You only need **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** (or Docker
+Engine with Compose). Python, Go, Postgres and Redis all run in containers. No API key is
+needed.
+
+```bash
+git clone https://github.com/umairai21/robo-ledger.git
+cd robo-ledger
+cp .env.example .env
+docker compose up -d --build --wait     # first build takes a few minutes
+```
+
+Then open **http://localhost:8000/**. Ports 8000 and 8080 need to be free.
+
+### Try this in the demo
+1. **Open an account** and pick a plan, then **deposit** 1,000. It waits as `PENDING`, as a real bank transfer would.
+2. Click **Confirm** (you're playing the bank). Watch the five steps go green: cash credited → event sent to the stream → Go service buys the shares → trades posted to the ledger. It takes about a second.
+3. Click **Send again** to replay the exact same webhook. The feed says `already_processed`, and your balance doesn't change.
+4. Click **VTI +20%**. The stock side of the portfolio is now overweight. Click **Rebalance** to sell some VTI, buy BND and land back on target.
+5. Open the **Ledger** tab. Every transaction is marked "sums to zero ✓", and the header badge re-checks the whole ledger.
+
+Prefer the terminal? `./scripts/demo.sh` tells the same story with curl and jq, and
+`python scripts/fake_provider.py` plays the payment provider (a deposit plus a duplicate webhook).
+
+### Stop it
+
+```bash
+docker compose stop        # stop; data is kept
+docker compose down -v     # remove everything, including the database
+```
 
 ## Architecture
 
@@ -84,18 +140,17 @@ When prices later move, the rebalancer (every `REBALANCE_INTERVAL`, or `POST /ad
 sells the overweight ticker and buys the underweight one with the proceeds. Those trades travel
 through the same outbox → `OrderFilled` → ledger path.
 
-## Run it
+## Configuration
 
-```bash
-cp .env.example .env
-make up            # docker compose up --build: postgres, redis, funding :8000, funding-outbox,
-                   # funding-consumer, trading :8080 - all with healthchecks
-./scripts/demo.sh  # the whole story with curl + jq (needs both on PATH)
-```
+Everything is configured with environment variables; `.env.example` lists them all with working
+defaults. The ones you might change:
 
-`python scripts/fake_provider.py` plays the payment provider: it creates a user and a deposit,
-then fires the webhook twice. With `FINNHUB_API_KEY` empty, prices come from a deterministic fake
-feed (VTI 1000.00, BND 270.00 AED), so everything works offline.
+| Variable | Default | Purpose |
+|---|---|---|
+| `FINNHUB_API_KEY` | *(empty)* | Empty → deterministic fake prices (VTI 1000.00, BND 270.00 AED), fully offline. Set it for live quotes, converted from USD at the AED peg |
+| `REBALANCE_INTERVAL` / `REBALANCE_THRESHOLD` | `60s` / `0.03` | How often the rebalancer runs, and the drift (±3%) that triggers a trade |
+| `ADMIN_ENABLED` | `1` | Enables `/admin/*` on trading (price moves, rebalance now, order list). Turn it off anywhere public |
+| `TRADING_PUBLIC_URL`, `CORS_ALLOW_ORIGINS` | `localhost` URLs | Where the browser reaches trading, and which page origins may call it. Change both if you host the demo elsewhere |
 
 ## API
 
@@ -109,8 +164,10 @@ feed (VTI 1000.00, BND 270.00 AED), so everything works offline.
 | POST   | `/api/webhooks/payments`           | `{event_id, deposit_id, status: succeeded\|failed}`; idempotent on `event_id` |
 | GET    | `/api/users/{id}/portfolio`        | Cash, holdings, prices, market value, current vs target weights, `price_stale` |
 | GET    | `/api/users/{id}/ledger`           | The user's ledger transactions with every leg               |
+| GET    | `/api/users/{id}/events`           | The user's outbox rows (`DepositCompleted`), with `published_at` once relayed |
 | GET    | `/api/ledger/integrity`            | Re-checks every transaction: ≥ 2 postings, zero-sum per asset |
 | GET    | `/health`                          | Liveness                                                     |
+| GET    | `/`                                | Demo UI (see above)                                          |
 
 **trading-service** (`:8080`)
 
@@ -119,6 +176,7 @@ feed (VTI 1000.00, BND 270.00 AED), so everything works offline.
 | GET    | `/prices?tickers=` | Latest AED prices (cached)                                           |
 | POST   | `/admin/prices`    | `{"VTI": "1200.00"}`: move the fake feed. Only when `ADMIN_ENABLED=1` |
 | POST   | `/admin/rebalance` | Run a rebalance pass now. Only when `ADMIN_ENABLED=1`               |
+| GET    | `/admin/orders?user_id=` | A user's orders (status, reason, fill qty/price). Only when `ADMIN_ENABLED=1` |
 | GET    | `/health`          | Liveness (also `trading-service -healthcheck` for Docker)            |
 
 ## Tests
@@ -130,6 +188,9 @@ feed (VTI 1000.00, BND 270.00 AED), so everything works offline.
 | `make lint`           | `ruff check`, `ruff format --check`, `go vet`, `gofmt`                       |
 | `make e2e`            | `tests/e2e/test_flow.py` against the running stack                           |
 | `make e2e-resilience` | Stops `trading` (then `funding-consumer`) mid-flow, restarts it, and asserts the deposit still completes |
+
+No `make` (e.g. on Windows)? The targets are thin wrappers: `cd funding-service && pytest` and
+`cd trading-service && go test ./...` run the unit tests directly; see the `Makefile` for the rest.
 
 Run the e2e suites against a running stack: `docker compose up -d --wait`, then
 `pip install -r tests/e2e/requirements.txt`. The resilience suite really stops containers, so
@@ -185,6 +246,8 @@ Invariants with a dedicated test:
 - **`GET /prices` is always on; only `/admin/*` is gated by `ADMIN_ENABLED`.** The portfolio endpoint depends on it, and it's read-only.
 - **Postgres and Redis are not published on host ports.** A clean clone starts even on a machine already running Postgres on 5432; use `docker compose exec` to reach them.
 - **Integration tests use real Postgres and Redis, in dedicated databases.** Mocks can't prove `SKIP LOCKED`, unique-index waits or row locks. The tests skip when not configured, so `go test ./...` and `pytest` work anywhere, and they never touch a running stack's data.
+- **Demo UI is one static HTML file with no framework or build step, served by Django at `/`.** It's a window into the backend, not a product. There's no node toolchain to maintain, and it ships inside the funding image. The trading URL is injected as JSON (with `<` escaped) at serve time.
+- **The UI calls trading directly via CORS, not through a proxy.** Trading allows only the exact origins in `CORS_ALLOW_ORIGINS` (no wildcard), and only for `GET`/`POST` with `Content-Type`. A proxy in funding would hide which service answers, and the demo is meant to show that. Order history sits under `/admin/orders` because a customer-facing order API would need auth first.
 - **Risk plans are code constants, not a table.** Three fixed plans, validated to sum to 1 at import; the plan travels inside `DepositCompleted`, so trading never needs to look it up.
 
 ## What I'd do next
@@ -202,9 +265,10 @@ Invariants with a dedicated test:
 funding-service/   Django project (config/) + apps:
   ledger/          models, post_transaction, trades, integrity (the only code that writes postings)
   funding/         users, deposits, webhook, portfolio, price client
+  web/             demo UI: one static page served at /
   messaging/       outbox relay + OrderFilled consumer (run_outbox, run_consumer)
 trading-service/   Go module: main.go + internal/{config,prices,orders,rebalance,store,events,trading,httpapi}
-docs/events.md     event contract shared by both services
+docs/events.md     event contract shared by both services (+ demo.png)
 tests/e2e/         end-to-end and resilience tests against the compose stack
 scripts/           demo.sh, fake_provider.py
 ```

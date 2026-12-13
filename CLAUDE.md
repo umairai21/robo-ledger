@@ -64,7 +64,8 @@ Buy 0.6 VTI for 600 AED:
 ## Repo layout
 ```
 funding-service/   Django project (config/) + apps: ledger/ (postings, trades, integrity),
-                   funding/ (users, deposits, webhook, portfolio), messaging/ (outbox relay, consumer)
+                   funding/ (users, deposits, webhook, portfolio), messaging/ (outbox relay, consumer),
+                   web/ (demo UI: single static page served at /)
 trading-service/   Go module, cmd-less: main.go + internal/{config,prices,orders,rebalance,store,
                    events,trading,httpapi,testdb}
 docs/events.md     Redis Stream contract (keep both services consistent with it)
