@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>robo-ledger live demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--soft:light-dark(#4a6b78,#8fb3c1);
+--card:light-dark(#ffffff,#0c3242);--well:light-dark(#eef7fa,#082a38);--line:light-dark(#c4dde6,#1d4a5e);
+--hot:#ff2e7e;--hotsoft:light-dark(#ffe0ec,#4a1530);--up:light-dark(#0a7a4f,#4fd69c);--down:light-dark(#c2185b,#ff7aa8);
+--oksoft:light-dark(#d4f5e6,#0f3d2b);--warnsoft:light-dark(#fff1c4,#4a3b0a);--warn:light-dark(#7a5a00,#ffd666);
+--vti:light-dark(#06222e,#dff1f7);--bnd:light-dark(#7fb9cc,#3f86a0)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.15;margin:0}
+h1{font-size:clamp(22px,2.6vw,30px)}
+h2{font-size:20px}
+h3{font-size:15px}
+.wrap{max-width:1320px;margin:0 auto;padding:0 max(3vw,16px)}
+header.wrap{display:flex;justify-content:space-between;align-items:flex-end;gap:12px 24px;flex-wrap:wrap;padding-top:20px;padding-bottom:4px}
+header p{color:var(--soft);margin:4px 0 0}
+main.wrap{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:20px;padding-top:16px;padding-bottom:40px;align-items:start}
+@media(max-width:900px){main.wrap{grid-template-columns:minmax(0,1fr)}}
+.muted{color:var(--soft);font-size:13.5px}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--up)}.neg{color:var(--down)}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--well);white-space:nowrap}
+.chip.ok{background:var(--oksoft);color:var(--up)}
+.chip.wait{background:var(--warnsoft);color:var(--warn)}
+.chip.bad{background:var(--hotsoft);color:var(--down)}
+button{font:600 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radius:10px;border:0;background:var(--ink);color:var(--bg);cursor:pointer}
+button.alt{background:var(--well);color:var(--ink);border:1px solid var(--line)}
+button.hot{background:var(--hot);color:#fff}
+button.link{background:none;border:0;color:var(--soft);font-size:13.5px;text-decoration:underline;padding:4px;min-height:auto}
+button:disabled{opacity:.38;cursor:default}
+input{font:16px Inter,sans-serif;min-height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);width:100%}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+form{margin:0}
+.card{background:var(--card);border-radius:18px;padding:18px}
+.card-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:12px}
+.err{color:var(--down);font-size:13.5px;margin:8px 0 0;min-height:1em}
+.empty{color:var(--soft);font-size:14px;margin:6px 0}
+
+/* customer app */
+.phone{border-radius:28px;padding:22px 20px;box-shadow:0 20px 40px -26px rgba(6,34,46,.5)}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.brand{font:700 17px "Space Grotesk",sans-serif}
+.big{font:700 40px/1.05 "Space Grotesk",sans-serif;margin:2px 0 4px}
+.sub{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
+.alloc{position:relative;display:flex;height:12px;border-radius:6px;background:var(--well);margin:18px 0 6px}
+.alloc i{display:block;height:100%;transition:width .6s}
+.alloc i:first-child{border-radius:6px 0 0 6px}.alloc i:last-child{border-radius:0 6px 6px 0}
+.alloc .target{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--hot);border-radius:1px}
+.legend{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--soft)}
+.hold{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:0 12px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}
+.hold:first-of-type{margin-top:12px}
+.sw{width:11px;height:11px;border-radius:3px;grid-row:span 2}
+.hold b{font-family:"Space Grotesk",sans-serif}
+.r{text-align:right}
+.box{background:var(--well);border-radius:16px;padding:14px;margin-top:16px}
+.row{display:flex;gap:8px}
+.row input{flex:1 1 auto;width:auto}
+.row button{flex:none}
+.quick{display:flex;gap:6px;margin:8px 0}
+.quick button{min-height:30px;padding:0 10px;font-size:13px}
+.act{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.act .what{font-weight:600}
+.act .lines{font-size:13px;color:var(--soft)}
+.act > span:first-child{flex:1 1 auto;min-width:0}
+.act .amt{flex:none;white-space:nowrap;text-align:right}
+.plans{display:grid;gap:8px;margin:14px 0}
+.plan{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:10px;align-items:center;padding:11px 12px;border-radius:12px;border:2px solid var(--line);cursor:pointer}
+.plan input{position:absolute;opacity:0;pointer-events:none;width:auto}
+.plan:has(input:checked){border-color:var(--hot);background:var(--hotsoft)}
+.plan:has(input:focus-visible){outline:3px solid var(--hot)}
+.plan .alloc{margin:0;height:8px}
+
+/* behind the scenes */
+.side{display:grid;gap:16px}
+.pipe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+@media(max-width:640px){.pipe{grid-template-columns:minmax(0,1fr)}}
+.st{border-radius:12px;padding:10px 11px;background:var(--well);border:2px solid transparent;transition:background .3s}
+.st .n{font:700 11px "Space Grotesk",sans-serif;color:var(--soft);letter-spacing:.04em}
+.st b{display:block;font:700 14px/1.25 "Space Grotesk",sans-serif;margin:2px 0}
+.st small{display:block;font-size:12px;color:var(--soft)}
+.st .tech{display:inline-block;margin-top:6px;font:11px ui-monospace,Menlo,monospace;color:var(--soft)}
+.st.done{background:var(--oksoft)}.st.done .n::after{content:" ✓";color:var(--up)}
+.st.now{border-color:var(--hot);animation:pulse 1.2s ease-in-out infinite}
+.st.warn{background:var(--warnsoft)}
+.st.fail{background:var(--hotsoft)}
+@keyframes pulse{50%{border-color:transparent}}
+@media(prefers-reduced-motion:reduce){.st.now{animation:none}.alloc i{transition:none}}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:1150px){.two{grid-template-columns:minmax(0,1fr)}}
+.ctl{padding:12px 0;border-top:1px solid var(--line)}
+.ctl:first-of-type{border-top:0;padding-top:0}
+.ctl-h{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:13.5px}
+.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.btns button{padding:0 8px}
+.hint{margin:4px 0 0;padding:10px 12px;border-radius:10px;background:var(--well);font-size:13.5px}
+.hint b{color:var(--hot)}
+.feed{list-style:none;margin:0;padding:0;max-height:248px;overflow:auto}
+.feed li{display:grid;grid-template-columns:10px minmax(0,1fr);gap:0 10px;padding:8px 0;border-top:1px solid var(--line)}
+.feed li:first-child{border-top:0;padding-top:0}
+.feed .dot{width:8px;height:8px;border-radius:50%;margin-top:6px;background:var(--soft)}
+.feed .ok .dot{background:var(--up)}.feed .bad .dot{background:var(--down)}.feed .warn .dot{background:var(--warn)}
+.feed .meta{display:block;font:11.5px ui-monospace,Menlo,monospace;color:var(--soft)}
+.tabs{display:flex;gap:4px;background:var(--well);padding:4px;border-radius:12px;width:max-content;max-width:100%}
+.tabs button{min-height:32px;background:none;color:var(--soft);border-radius:8px}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--soft);font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tx{padding:10px 0;border-top:1px solid var(--line)}
+.tx:first-child{border-top:0;padding-top:0}
+.tx-h{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px;font-size:13.5px}
+.leg{display:grid;grid-template-columns:minmax(0,1fr) 40px 120px;gap:8px;font:12.5px/1.6 ui-monospace,Menlo,monospace;padding-left:12px}
+.leg span:last-child{text-align:right}
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <div>
+    <h1>robo-ledger · live demo</h1>
+    <p>Left: what the customer sees. Right: what the backend does about it, live from the running services.</p>
+  </div>
+  <span id="integrity" class="chip">checking ledger…</span>
+</header>
+
+<main class="wrap">
+  <section class="card phone" id="phone" aria-label="Customer app"></section>
+
+  <section class="side" aria-label="Behind the scenes">
+    <div class="card">
+      <div class="card-h"><h3>Latest deposit, step by step</h3><span class="muted" id="pipeNote"></span></div>
+      <div class="pipe" id="pipe"></div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <div class="card-h"><h3>Try it</h3></div>
+        <div class="ctl">
+          <div class="ctl-h"><b>Bank</b><span class="muted">you play the payment provider</span></div>
+          <div class="btns">
+            <button id="bankOk" class="hot" title="Send a 'succeeded' webhook for the pending deposit">Confirm</button>
+            <button id="bankAgain" class="alt" title="Re-send the exact same webhook: it must be ignored">Send again</button>
+            <button id="bankFail" class="alt" title="Send a 'failed' webhook">Reject</button>
+          </div>
+        </div>
+        <div class="ctl">
+          <div class="ctl-h"><b>Market</b><span class="muted num" id="prices">loading prices…</span></div>
+          <div class="btns">
+            <button id="vtiUp" class="alt" title="Raise the VTI price by 20%">VTI +20%</button>
+            <button id="pxReset" class="alt" title="VTI 1,000.00 · BND 270.00">Reset prices</button>
+            <button id="rebal" title="Run the rebalancer now (it trades when drift is over ±3%)">Rebalance</button>
+          </div>
+        </div>
+        <p class="hint" id="hint" aria-live="polite"></p>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><h3>What just happened</h3><button class="link" id="feedClear">clear</button></div>
+        <ul class="feed" id="feed" aria-live="polite"></ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <div class="tabs" role="tablist" aria-label="Backend data">
+          <button role="tab" data-tab="ledger">Ledger</button>
+          <button role="tab" data-tab="orders">Orders</button>
+          <button role="tab" data-tab="outbox">Outbox</button>
+        </div>
+        <span class="muted" id="tabNote"></span>
+      </div>
+      <div class="scroll" id="tabBody" role="tabpanel"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+window.CONFIG = /*__CONFIG__*/{};
+</script>
+<script>
+{
+const TRADING = (window.CONFIG.tradingUrl || 'http://localhost:8080').replace(/\/$/, '');
+const PLANS = {conservative:{VTI:30,BND:70}, balanced:{VTI:60,BND:40}, growth:{VTI:80,BND:20}};
+const NAMES = {VTI:'US stocks', BND:'US bonds'};
+const COLORS = {VTI:'var(--vti)', BND:'var(--bnd)'};
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const setHTML = (el, html) => { if (el._html !== html) { el.innerHTML = html; el._html = html; } };
+const time = iso => iso ? new Date(iso).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'}) : '';
+const pct = v => v == null ? '–' : (Number(v) * 100).toFixed(1) + '%';
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()).replace(/-/g, '');
+
+// --- decimals as strings / BigInt units, never floats for money ---
+const ONE = 10n ** 8n;
+function units(s) {
+  s = String(s ?? '0').trim();
+  const neg = s.startsWith('-'); s = s.replace(/^[-+]/, '');
+  const [i, f = ''] = s.split('.');
+  const u = BigInt(i || '0') * ONE + BigInt((f + '00000000').slice(0, 8));
+  return neg ? -u : u;
+}
+function fromUnits(u) {
+  const neg = u < 0n; if (neg) u = -u;
+  return (neg ? '-' : '') + (u / ONE) + '.' + (u % ONE).toString().padStart(8, '0');
+}
+// AED for display: 2 dp, thousands separators, real minus sign.
+function aed(v) {
+  if (v == null) return '–';
+  let s = String(v); const neg = s.startsWith('-'); s = s.replace(/^[-+]/, '');
+  let [i, f = ''] = s.split('.');
+  return (neg ? '−' : '') + i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + (f + '00').slice(0, 2);
+}
+// Share quantity for the customer: drop trailing zeros ("0.30000000" -> "0.3").
+const qty = v => { const s = String(v ?? '0').replace(/^[-+]/, ''); return s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s; };
+
+// --- per-viewer memory (convenience only) ---
+const KEY = 'robo-ledger-demo';
+let mem = {};
+try { mem = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { mem = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
+
+let state = {portfolio:null, ledger:[], events:[], orders:[], deposit:null, prices:null, integrity:null, adminOff:false};
+let ui = {tab:'ledger', showAll:false, draft:'1000.00', lastApp:'', triedDup:false, narrated:null};
+
+// --- http ---
+async function call(method, url, body) {
+  const opts = {method, headers:{}};
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const path = url.replace(TRADING, 'trading');
+  try {
+    const res = await fetch(url, opts);
+    const data = await res.json().catch(() => null);
+    return {ok:res.ok, status:res.status, data, meta:`${method} ${path} → ${res.status}`};
+  } catch (e) {
+    return {ok:false, status:0, data:null, meta:`${method} ${path} → network error`};
+  }
+}
+
+// --- "what just happened" feed ---
+let feed = [];
+function say(kind, text, meta = '') {
+  feed.unshift({kind, text, meta, at:new Date().toISOString()});
+  feed = feed.slice(0, 40);
+  renderFeed();
+}
+function renderFeed() {
+  setHTML($('feed'), feed.length ? feed.map(f => `<li class="${f.kind}"><span class="dot"></span>
+    <span>${esc(f.text)}<span class="meta">${esc(time(f.at))}${f.meta ? ' · ' + esc(f.meta) : ''}</span></span></li>`).join('')
+    : '<li><span></span><span class="muted">Actions and backend steps are explained here as they happen.</span></li>');
+}
+const errText = r => r.status === 0 ? 'Could not reach the service. Is the stack running?'
+  : r.data?.detail || Object.values(r.data || {}).flat()[0] || `Request failed (${r.status}).`;
+
+// --- customer app ---
+function renderSignup(error = '') {
+  ui.lastApp = '';
+  $('phone').innerHTML = `
+    <div class="bar"><span class="brand">robo·invest</span></div>
+    <h2>Open your account</h2>
+    <p class="muted">Pick a mix. Every deposit is invested to match it, and kept on target.</p>
+    <form id="signup">
+      <div class="plans" role="radiogroup" aria-label="Risk plan">
+        ${Object.entries(PLANS).map(([k, w]) => `
+          <label class="plan">
+            <input type="radio" name="plan" value="${k}" ${k === 'balanced' ? 'checked' : ''}>
+            <span><b>${k[0].toUpperCase() + k.slice(1)}</b><br><span class="muted">${w.VTI}% stocks · ${w.BND}% bonds</span></span>
+            <span class="alloc"><i style="width:${w.VTI}%;background:var(--vti)"></i><i style="width:${w.BND}%;background:var(--bnd)"></i></span>
+          </label>`).join('')}
+      </div>
+      <label class="muted" for="email">Email</label>
+      <input id="email" type="email" required autocomplete="email" style="margin:4px 0 12px">
+      <button style="width:100%">Open account</button>
+      <p class="err">${esc(error)}</p>
+    </form>`;
+  $('email').value = `ada+${Math.random().toString(36).slice(2, 7)}@example.com`;
+  $('signup').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const plan = new FormData(ev.target).get('plan');
+    const r = await call('POST', '/api/users', {email:$('email').value.trim(), plan});
+    if (!r.ok) { say('bad', errText(r), r.meta); return renderSignup(errText(r)); }
+    mem = {userId:r.data.id, email:r.data.email, plan:r.data.plan}; save();
+    ui.narrated = null; ui.triedDup = false;
+    say('ok', `Opened a ${r.data.plan} account with an empty AED cash account.`, r.meta);
+    refresh();
+  });
+}
+
+// Ledger transactions -> customer-friendly activity. Trades from one deposit or one
+// rebalance run are grouped into a single entry.
+function activity() {
+  const reasonOf = new Map(state.orders.map(o => [o.id, o.reason]));
+  const out = [];
+  for (const t of state.ledger) {                         // newest first
+    const mine = t.postings.filter(p => p.owner === 'user');
+    const cash = mine.find(p => p.account === 'cash');
+    const hold = mine.find(p => p.account === 'holdings');
+    if (t.kind === 'deposit') { out.push({kind:'in', title:'Money added', amt:cash?.amount, at:t.created_at, lines:[]}); continue; }
+    if (!hold) { out.push({kind:'other', title:t.kind, amt:cash?.amount, at:t.created_at, lines:[]}); continue; }
+    const reason = reasonOf.get(t.reference.replace(/^order:/, '')) || 'trade';
+    const line = `${hold.amount.startsWith('-') ? 'Sold' : 'Bought'} ${qty(hold.amount)} ${hold.asset}`;
+    const c = units(cash?.amount);
+    const last = out[out.length - 1];
+    if (last?.kind === 'trade' && last.reason === reason && Math.abs(Date.parse(last.at) - Date.parse(t.created_at)) < 3000) {
+      last.lines.push(line); if (c > 0n) last.sold += c; else last.spent -= c;
+      continue;
+    }
+    out.push({kind:'trade', reason, at:t.created_at, lines:[line], sold:c > 0n ? c : 0n, spent:c < 0n ? -c : 0n,
+      title:reason === 'rebalance' ? 'Rebalanced to target' : reason === 'deposit' ? 'Invested' : 'Trade'});
+  }
+  return out.map(a => a.kind !== 'trade' ? a
+    : {...a, amt:fromUnits(a.reason === 'rebalance' ? a.sold : a.spent), neutral:true});
+}
+
+function renderApp() {
+  const p = state.portfolio, d = state.deposit;
+  if (!p) { setHTML($('phone'), '<p class="muted">Loading your account…</p>'); ui.lastApp = ''; return; }
+  const holds = p.holdings;
+  const pendingDep = d?.status === 'PENDING';
+  const chip = !d ? '' : pendingDep ? '<span class="chip wait">waiting for the bank</span>'
+    : d.status === 'FAILED' ? '<span class="chip bad">last deposit rejected</span>'
+    : units(p.cash) > 0n ? '<span class="chip wait">investing…</span>' : '<span class="chip ok">fully invested</span>';
+  const deposited = state.ledger.filter(t => t.kind === 'deposit')
+    .reduce((s, t) => s + units(t.postings.find(x => x.owner === 'user' && x.account === 'cash')?.amount), 0n);
+  const gain = units(p.total_value ?? p.cash) - deposited;
+  const gainLine = deposited > 0n && !p.price_stale
+    ? `<span class="${gain >= 0n ? 'pos' : 'neg'}">${gain >= 0n ? '+' : ''}${aed(fromUnits(gain))}</span> <span class="muted">vs. ${aed(fromUnits(deposited))} deposited</span>` : '';
+  const acts = activity();
+  const shown = ui.showAll ? acts : acts.slice(0, 5);
+  const first = holds[0];
+
+  const html = `
+    <div class="bar"><span class="brand">robo·invest</span><button class="link" id="switch">New customer</button></div>
+    <div class="muted">${esc(p.plan[0].toUpperCase() + p.plan.slice(1))} plan · ${esc(mem.email || '')}</div>
+    <div class="big num">AED ${aed(p.total_value ?? p.cash)}</div>
+    <div class="sub num">${gainLine}</div>
+    <div class="sub num" style="margin-top:4px"><span class="muted">Cash AED ${aed(p.cash)}</span> ${chip}</div>
+    ${p.price_stale ? '<p class="err">Prices are unavailable right now, so values may be out of date.</p>' : ''}
+    <div class="alloc" role="img" aria-label="Allocation ${holds.map(h => `${h.ticker} ${pct(h.weight)}`).join(', ')}">
+      ${holds.map(h => `<i style="width:${(Number(h.weight || 0) * 100).toFixed(2)}%;background:${COLORS[h.ticker] || 'var(--soft)'}"></i>`).join('')}
+      ${first ? `<span class="target" style="left:calc(${(Number(first.target_weight) * 100).toFixed(2)}% - 1px)" title="target"></span>` : ''}
+    </div>
+    <div class="legend"><span>${holds.map(h => `${esc(h.ticker)} ${pct(h.weight)}`).join(' · ')}</span><span>target ${holds.map(h => Math.round(Number(h.target_weight) * 100)).join(' / ')}</span></div>
+    ${holds.map(h => `
+      <div class="hold">
+        <span class="sw" style="background:${COLORS[h.ticker] || 'var(--soft)'}"></span>
+        <span><b>${esc(h.ticker)}</b> <span class="muted">${esc(NAMES[h.ticker] || '')}</span></span>
+        <b class="r num">${aed(h.market_value)}</b>
+        <span class="muted num">${qty(h.quantity)} shares @ ${aed(h.price)}</span>
+        <span class="muted r num">${pct(h.weight)}</span>
+      </div>`).join('')}
+    <div class="box">
+      <form id="dep">
+        <label class="muted" for="amt">Add money (AED)</label>
+        <div class="quick">${['100.00', '500.00', '1000.00'].map(a => `<button type="button" class="alt" data-amt="${a}">${aed(a)}</button>`).join('')}</div>
+        <div class="row">
+          <input id="amt" inputmode="decimal" placeholder="1000.00" value="${esc(ui.draft)}" pattern="^\\d+(\\.\\d{1,2})?$" required>
+          <button ${pendingDep ? 'disabled' : ''}>Deposit</button>
+        </div>
+        <p class="err" id="depErr"></p>
+      </form>
+    </div>
+    <div class="card-h" style="margin:18px 0 0"><h3>Activity</h3>
+      ${acts.length > 5 ? `<button class="link" id="actToggle">${ui.showAll ? 'show less' : `show all (${acts.length})`}</button>` : ''}</div>
+    ${shown.length ? shown.map(a => `
+      <div class="act">
+        <span><span class="what">${esc(a.title)}</span>
+          ${a.lines.length ? `<br><span class="lines">${esc(a.lines.join(' · '))}</span>` : ''}
+          <br><span class="muted">${esc(time(a.at))}</span></span>
+        <span class="amt num ${a.neutral ? 'muted' : units(a.amt) >= 0n ? 'pos' : 'neg'}">${a.amt == null ? '' : (a.neutral || units(a.amt) < 0n ? '' : '+') + aed(a.amt)}</span>
+      </div>`).join('') : '<p class="empty">No activity yet. Make your first deposit.</p>'}`;
+
+  // Polling re-renders every 1.2s: only touch the DOM when something changed,
+  // so typing and focus in the amount field survive.
+  if (html === ui.lastApp) return;
+  const hadFocus = document.activeElement?.id === 'amt';
+  $('phone').innerHTML = ui.lastApp = html;
+  if (hadFocus) $('amt').focus();
+  $('amt').addEventListener('input', e => { ui.draft = e.target.value; });
+  $('phone').querySelectorAll('[data-amt]').forEach(b => b.addEventListener('click', () => { ui.draft = $('amt').value = b.dataset.amt; }));
+  $('actToggle')?.addEventListener('click', () => { ui.showAll = !ui.showAll; renderApp(); });
+  $('switch').addEventListener('click', () => {
+    mem = {}; save(); resetState(); ui.showAll = false;
+    say('info', 'Signed out. Open a new account to start over.');
+    renderAll();
+  });
+  $('dep').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const amount = $('amt').value.trim();
+    const r = await call('POST', '/api/deposits', {user_id:mem.userId, amount});
+    if (!r.ok) { $('depErr').textContent = errText(r); say('bad', `Deposit refused: ${errText(r)}`, r.meta); return; }
+    mem.depositId = r.data.id; mem.webhookEvent = null; save();
+    ui.narrated = {id:r.data.id, n:1}; ui.triedDup = false;
+    say('info', `Deposit of AED ${aed(r.data.amount)} requested. It stays PENDING until the bank confirms.`, r.meta);
+    refresh();
+  });
+}
+
+// --- behind the scenes: pipeline ---
+function pipeline() {
+  const d = state.deposit;
+  const ev = d && state.events.find(e => e.deposit_id === d.id);
+  const since = ev ? Date.parse(ev.created_at) : 0;
+  const orders = ev ? state.orders.filter(o => o.reason === 'deposit' && Date.parse(o.created_at) >= since - 1000) : [];
+  const filled = orders.filter(o => o.status === 'FILLED');
+  const parked = orders.filter(o => o.status === 'PENDING_PRICE');
+  const posted = new Set(state.ledger.filter(t => t.kind === 'trade').map(t => t.reference));
+  const inLedger = filled.filter(o => posted.has('order:' + o.id)).length;
+  const lag = ev?.published_at ? ((Date.parse(ev.published_at) - since) / 1000).toFixed(1) : null;
+  return {d, ev, filled, parked, steps:[
+    {b:'Deposit requested', tech:'POST /api/deposits', done:!!d,
+     msg:d ? `AED ${aed(d.amount)}` : 'make a deposit'},
+    {b:'Bank confirmed', tech:'webhook → ledger + outbox', done:d?.status === 'COMPLETED', fail:d?.status === 'FAILED',
+     msg:d?.status === 'COMPLETED' ? 'cash credited' : d?.status === 'FAILED' ? 'rejected · nothing posted' : 'waiting for the bank'},
+    {b:'Sent to stream', tech:'run_outbox → Redis', done:!!ev?.published_at,
+     msg:lag != null ? `relayed after ${lag}s` : 'relay picks it up'},
+    {b:'Shares bought', tech:'Go trading-service', done:filled.length > 0 && parked.length === 0, warn:parked.length > 0,
+     msg:parked.length ? 'waiting for a price' : filled.length ? `${filled.length} orders filled` : 'prices → orders'},
+    {b:'Ledger updated', tech:'run_consumer → postings', done:filled.length > 0 && inLedger === filled.length,
+     msg:filled.length && inLedger === filled.length ? `${inLedger} trades posted` : 'posting the trades'}
+  ]};
+}
+
+function renderPipe() {
+  const {d, filled, parked, steps} = pipeline();
+  const failed = steps.some(s => s.fail);
+  const active = failed || !d ? -1 : steps.findIndex(s => !s.done);
+  setHTML($('pipe'), steps.map((s, i) => {
+    const cls = s.fail ? 'fail' : s.done ? 'done' : s.warn ? 'warn' : i === active ? 'now' : '';
+    const msg = s.done || s.fail || s.warn || i === active || (!d && i === 0) ? s.msg : '–';
+    return `<div class="st ${cls}"><span class="n">STEP ${i + 1}</span><b>${esc(s.b)}</b><small>${esc(msg)}</small><span class="tech">${esc(s.tech)}</span></div>`;
+  }).join(''));
+  $('pipeNote').textContent = !d ? '' : failed ? 'payment rejected' : active === -1 ? 'done' : 'in progress…';
+
+  // Narrate backend steps the first time they complete (not on page load).
+  const n = steps.findIndex(s => !s.done) === -1 ? steps.length : steps.findIndex(s => !s.done);
+  if (!d) return;
+  if (!ui.narrated || ui.narrated.id !== d.id) { ui.narrated = {id:d.id, n, warned:false}; return; }
+  if (parked.length && !ui.narrated.warned) {
+    ui.narrated.warned = true;
+    say('warn', 'No price available, so the orders are parked as PENDING_PRICE. The trading service retries them; nothing is lost.');
+  }
+  for (let i = ui.narrated.n; i < n; i++) {
+    if (i === 2) say('ok', 'Outbox relay published DepositCompleted to the Redis stream.');
+    if (i === 3) say('ok', `Go trading-service bought ${filled.map(o => `${qty(o.quantity)} ${o.ticker}`).join(' and ')} at current prices.`);
+    if (i === 4) say('ok', 'Funding consumer posted the trades to the ledger. The deposit is fully invested.');
+  }
+  ui.narrated.n = Math.max(ui.narrated.n, n);
+}
+
+// --- behind the scenes: data tabs ---
+function sumsToZero(t) {
+  const by = {};
+  for (const p of t.postings) by[p.asset] = (by[p.asset] || 0n) + units(p.amount);
+  return Object.values(by).every(v => v === 0n);
+}
+function renderTabs() {
+  document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === ui.tab)));
+  let html = '', note = '';
+  if (!mem.userId) {
+    html = '<p class="empty">Open an account to see its ledger, orders and outbox events.</p>';
+  } else if (ui.tab === 'ledger') {
+    const L = state.ledger;
+    note = L.length > 6 ? `latest 6 of ${L.length}` : '';
+    html = L.length ? L.slice(0, 6).map(t => `
+      <div class="tx">
+        <div class="tx-h"><span><b>${esc(t.kind)}</b> <span class="muted">${esc(t.reference.slice(0, 22))}…</span></span>
+          <span>${sumsToZero(t) ? '<span class="chip ok">sums to zero ✓</span>' : '<span class="chip bad">unbalanced!</span>'}
+          <span class="muted">${esc(time(t.created_at))}</span></span></div>
+        ${t.postings.map(p => `<div class="leg"><span>${esc(p.owner)}:${esc(p.account)}</span><span>${esc(p.asset)}</span>
+          <span class="${units(p.amount) >= 0n ? 'pos' : 'neg'}">${units(p.amount) >= 0n ? '+' : ''}${esc(p.asset === 'AED' ? aed(p.amount) : p.amount.replace('-', '−'))}</span></div>`).join('')}
+      </div>`).join('') : '<p class="empty">No ledger entries yet. They appear when the bank confirms a deposit.</p>';
+  } else if (ui.tab === 'orders') {
+    const O = state.orders.slice().reverse();
+    note = 'trading schema · Go';
+    html = state.adminOff ? '<p class="empty">Trading admin endpoints are off (set ADMIN_ENABLED=1).</p>'
+      : O.length ? `<table><thead><tr><th>Time</th><th>Side</th><th>Ticker</th><th>Shares</th><th>Price</th><th>AED</th><th>Status</th><th>Why</th></tr></thead><tbody>
+        ${O.map(o => `<tr><td>${esc(time(o.created_at))}</td><td>${esc(o.side)}</td><td>${esc(o.ticker)}</td><td>${esc(o.quantity ?? '–')}</td>
+        <td>${o.price_aed ? aed(o.price_aed) : '–'}</td><td>${aed(o.notional_aed)}</td>
+        <td>${o.status === 'FILLED' ? '<span class="chip ok">filled</span>' : '<span class="chip wait">waiting for price</span>'}</td><td>${esc(o.reason)}</td></tr>`).join('')}
+        </tbody></table>` : '<p class="empty">No orders yet.</p>';
+  } else {
+    note = 'funding outbox → Redis stream';
+    html = state.events.length ? `<table><thead><tr><th>Event</th><th>Amount</th><th>Written</th><th>Relayed</th></tr></thead><tbody>
+      ${state.events.map(e => `<tr><td>${esc(e.event_type)}</td><td>${aed(e.amount)}</td><td>${esc(time(e.created_at))}</td>
+      <td>${e.published_at ? `<span class="chip ok">${((Date.parse(e.published_at) - Date.parse(e.created_at)) / 1000).toFixed(1)}s later</span>` : '<span class="chip wait">waiting</span>'}</td></tr>`).join('')}
+      </tbody></table>` : '<p class="empty">No events yet. One is written when the bank confirms a deposit.</p>';
+  }
+  setHTML($('tabBody'), html);
+  $('tabNote').textContent = note;
+}
+
+function renderTop() {
+  const i = state.integrity;
+  $('integrity').className = 'chip ' + (!i ? '' : i.ok ? 'ok' : 'bad');
+  $('integrity').textContent = !i ? 'checking ledger…' : i.ok
+    ? `✓ whole ledger balances · ${i.transactions_checked} transactions` : `✗ ${i.violations.length} ledger violations`;
+  const p = state.prices;
+  $('prices').textContent = p ? Object.entries(p).sort().map(([t, v]) => `${t} ${aed(v)}`).join(' · ') : 'prices unavailable';
+}
+
+function renderControls() {
+  const d = state.deposit, pending = d?.status === 'PENDING';
+  $('bankOk').disabled = $('bankFail').disabled = !pending;
+  $('bankAgain').disabled = !mem.userId || !mem.webhookEvent;
+  $('vtiUp').disabled = $('pxReset').disabled = $('rebal').disabled = state.adminOff;
+  const {steps} = pipeline();
+  const allDone = steps.every(s => s.done);
+  const hint = !mem.userId ? 'Open an account on the left to start.'
+    : !d ? 'Add money on the left. The deposit waits for the bank.'
+    : pending ? 'Next: <b>Confirm</b> the payment, as the bank would.'
+    : d.status === 'FAILED' ? 'The payment was rejected and nothing was posted. Make another deposit to try again.'
+    : !allDone ? 'Watch the steps above complete…'
+    : !ui.triedDup ? 'Invested. Try <b>Send again</b>: a duplicate webhook must not credit you twice.'
+    : 'Try <b>VTI +20%</b> then <b>Rebalance</b> to bring the mix back on target.';
+  if ($('hint')._html !== hint) { $('hint').innerHTML = hint; $('hint')._html = hint; }
+}
+
+function renderAll() {
+  if (!mem.userId) { if (!$('signup')) renderSignup(); } else renderApp();
+  renderPipe(); renderTabs(); renderTop(); renderControls();
+}
+
+function resetState() {
+  state = {...state, portfolio:null, ledger:[], events:[], orders:[], deposit:null};
+  ui.narrated = null;
+}
+
+// --- polling ---
+let busy = false, again = false;
+async function refresh() {
+  if (busy) { again = true; return; }
+  busy = true; again = false;
+  try {
+    const get = url => call('GET', url);
+    const jobs = [
+      get(`${TRADING}/prices?tickers=VTI,BND`).then(r => { state.prices = r.ok || r.status === 503 ? r.data?.prices : null; }),
+      get('/api/ledger/integrity').then(r => { if (r.ok) state.integrity = r.data; })
+    ];
+    if (mem.userId) {
+      const u = mem.userId;
+      jobs.push(
+        get(`/api/users/${u}/portfolio`).then(r => {
+          if (r.status === 404) { mem = {}; save(); resetState(); } else if (r.ok) state.portfolio = r.data;
+        }),
+        get(`/api/users/${u}/ledger`).then(r => { if (r.ok) state.ledger = r.data.transactions; }),
+        get(`/api/users/${u}/events`).then(r => { if (r.ok) state.events = r.data.events; }),
+        get(`${TRADING}/admin/orders?user_id=${u}`).then(r => { state.adminOff = r.status === 404; if (r.ok) state.orders = r.data.orders; })
+      );
+      if (mem.depositId) jobs.push(get(`/api/deposits/${mem.depositId}`).then(r => { if (r.ok) state.deposit = r.data; }));
+    }
+    await Promise.allSettled(jobs);
+    renderAll();
+  } finally { busy = false; if (again) refresh(); }
+}
+
+// --- controls ---
+async function webhook(status, eventId) {
+  if (!mem.depositId) return;
+  const id = eventId || 'evt_' + uuid();
+  if (!eventId) { mem.webhookEvent = {id, status}; save(); }
+  const r = await call('POST', '/api/webhooks/payments', {event_id:id, deposit_id:mem.depositId, status});
+  if (!r.ok) say('bad', errText(r), r.meta);
+  else if (r.data?.status === 'already_processed') { ui.triedDup = true; say('ok', 'Same webhook again: ignored (already_processed). No money moved.', r.meta); }
+  else if (r.data?.deposit_status === 'FAILED') say('warn', 'Bank rejected the payment. The deposit is FAILED and nothing was posted.', r.meta);
+  else say('ok', 'Bank confirmed. Cash credited and a DepositCompleted event written to the outbox, in one DB transaction.', r.meta);
+  refresh();
+}
+$('bankOk').addEventListener('click', () => webhook('succeeded'));
+$('bankFail').addEventListener('click', () => webhook('failed'));
+$('bankAgain').addEventListener('click', () => mem.webhookEvent && webhook(mem.webhookEvent.status, mem.webhookEvent.id));
+async function setPrices(body, text) {
+  const r = await call('POST', `${TRADING}/admin/prices`, body);
+  say(r.ok ? 'info' : 'bad', r.ok ? text : errText(r), r.meta);
+  refresh();
+}
+$('vtiUp').addEventListener('click', () => {
+  const next = fromUnits(units(state.prices?.VTI || '1000') * 12n / 10n).replace(/(\.\d\d)\d*$/, '$1');
+  setPrices({VTI:next}, `Market: VTI is now AED ${aed(next)}. Your mix drifts toward stocks.`);
+});
+$('pxReset').addEventListener('click', () => setPrices({VTI:'1000.00', BND:'270.00'}, 'Market: prices reset to VTI 1,000.00 · BND 270.00.'));
+$('rebal').addEventListener('click', async () => {
+  const r = await call('POST', `${TRADING}/admin/rebalance`);
+  if (!r.ok) say('bad', errText(r), r.meta);
+  else if (r.data.orders > 0) say('ok', `Rebalancer placed ${r.data.orders} orders for ${r.data.users_rebalanced} drifted accounts (over ±3%), sells first.`, r.meta);
+  else say('info', `Rebalancer checked ${r.data.users_checked} accounts: all within ±3%, nothing to do.`, r.meta);
+  refresh();
+});
+document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { ui.tab = b.dataset.tab; renderTabs(); }));
+$('feedClear').addEventListener('click', () => { feed = []; renderFeed(); });
+
+renderFeed();
+renderAll();
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 1200);
+}
+</script>
+</body>
+</html>

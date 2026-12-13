@@ -9,6 +9,8 @@ x-funding: &funding
     POSTGRES_HOST: postgres
     REDIS_URL: redis://redis:6379/0
     TRADING_URL: http://trading:8080
+    # The demo UI at http://localhost:8000/ calls trading-service from the browser.
+    TRADING_PUBLIC_URL: ${TRADING_PUBLIC_URL:-http://localhost:8080}
   restart: unless-stopped
 
 x-worker-healthcheck: &worker-healthcheck
@@ -77,6 +79,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       DATABASE_URL: postgres://${POSTGRES_USER:-robo}:${POSTGRES_PASSWORD:-robo}@postgres:5432/${POSTGRES_DB:-robo}?sslmode=disable
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8000,http://127.0.0.1:8000}
     ports: ["${TRADING_PORT:-8080}:8080"]
     restart: unless-stopped
     healthcheck:
