@@ -158,3 +158,22 @@ def test_fetch_prices_parses_response(settings):
         httpd.server_close()
 
     assert got == {"VTI": Decimal("1000.00"), "BND": Decimal("270.00")}
+
+
+def test_user_events_show_outbox_rows_and_publish_state(api, funded_user):
+    from django.utils import timezone
+
+    from ledger.models import OutboxEvent
+
+    body = api.get(f"/api/users/{funded_user['id']}/events").json()
+    assert [e["event_type"] for e in body["events"]] == ["DepositCompleted"]
+    assert body["events"][0]["amount"] == "1000.00"
+    assert body["events"][0]["published_at"] is None
+
+    OutboxEvent.objects.update(published_at=timezone.now())
+    body = api.get(f"/api/users/{funded_user['id']}/events").json()
+    assert body["events"][0]["published_at"] is not None
+
+
+def test_user_events_unknown_user_is_404(api):
+    assert api.get(f"/api/users/{uuid.uuid4()}/events").status_code == 404

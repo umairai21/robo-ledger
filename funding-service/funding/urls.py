@@ -9,4 +9,5 @@ urlpatterns = [
     path("webhooks/payments", views.PaymentWebhookView.as_view()),
     path("users/<uuid:user_id>/portfolio", views.PortfolioView.as_view()),
     path("users/<uuid:user_id>/ledger", views.UserLedgerView.as_view()),
+    path("users/<uuid:user_id>/events", views.UserEventsView.as_view()),
 ]

@@ -6,7 +6,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ledger.models import Account, LedgerTransaction
+from ledger.models import Account, LedgerTransaction, OutboxEvent
 
 from . import services
 from .models import Deposit, UserProfile
@@ -109,6 +109,32 @@ class UserLedgerView(APIView):
                         ],
                     }
                     for t in txns
+                ],
+            }
+        )
+
+
+class UserEventsView(APIView):
+    """The user's outbox events and whether the relay has published them yet (read-only)."""
+
+    def get(self, _request: Request, user_id: str) -> Response:
+        user = get_user_or_404(user_id)
+        events = OutboxEvent.objects.filter(payload__user_id=str(user.id)).order_by("-created_at")[
+            :50
+        ]
+        return Response(
+            {
+                "user_id": str(user.id),
+                "events": [
+                    {
+                        "event_id": str(e.id),
+                        "event_type": e.event_type,
+                        "deposit_id": e.payload.get("deposit_id"),
+                        "amount": e.payload.get("amount"),
+                        "created_at": e.created_at.isoformat(),
+                        "published_at": e.published_at.isoformat() if e.published_at else None,
+                    }
+                    for e in events
                 ],
             }
         )
