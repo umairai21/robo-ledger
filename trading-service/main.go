@@ -125,6 +125,10 @@ func run(log *slog.Logger) error {
 		Handler: httpapi.New(httpapi.Deps{
 			Prices: provider, PriceSetter: setter, AdminEnabled: cfg.AdminEnabled,
 			Rebalance: rebalanceNow, Log: log.With("component", "http"),
+			Orders: func(ctx context.Context, userID string) ([]store.Order, error) {
+				return store.OrdersForUser(ctx, pool, userID)
+			},
+			CORSOrigins: cfg.CORSAllowOrigins,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,

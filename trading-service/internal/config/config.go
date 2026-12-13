@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -25,6 +26,7 @@ type Config struct {
 	ConsumerName        string
 	ConsumerReclaimIdle time.Duration
 	AdminEnabled        bool
+	CORSAllowOrigins    []string // browser origins allowed to call this API (the demo UI)
 }
 
 // Load reads the environment. Durations accept Go syntax ("60s") or plain seconds ("60").
@@ -38,6 +40,11 @@ func Load() (Config, error) {
 		FinnhubBaseURL: env("FINNHUB_BASE_URL", "https://finnhub.io/api/v1"),
 		ConsumerName:   env("CONSUMER_NAME", "trading-"+host),
 		AdminEnabled:   os.Getenv("ADMIN_ENABLED") == "1",
+	}
+	for _, o := range strings.Split(os.Getenv("CORS_ALLOW_ORIGINS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			c.CORSAllowOrigins = append(c.CORSAllowOrigins, o)
+		}
 	}
 	var err error
 	if c.PriceCacheTTL, err = duration("PRICE_CACHE_TTL_SECONDS", "60"); err != nil {

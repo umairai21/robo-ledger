@@ -14,6 +14,7 @@ import (
 
 	"github.com/umairraizan/robo-ledger/trading-service/internal/orders"
 	"github.com/umairraizan/robo-ledger/trading-service/internal/prices"
+	"github.com/umairraizan/robo-ledger/trading-service/internal/store"
 )
 
 // PriceSetter changes demo prices (only available with the fake provider).
@@ -26,7 +27,9 @@ type Deps struct {
 	Prices       prices.Provider
 	PriceSetter  PriceSetter // nil when using a real price feed
 	Rebalance    func(ctx context.Context) (any, error)
+	Orders       func(ctx context.Context, userID string) ([]store.Order, error)
 	AdminEnabled bool
+	CORSOrigins  []string // exact origins allowed to call from a browser; empty = none
 	Log          *slog.Logger
 }
 
@@ -42,8 +45,106 @@ func New(d Deps) http.Handler {
 	if d.AdminEnabled {
 		mux.HandleFunc("POST /admin/prices", d.setPrices)
 		mux.HandleFunc("POST /admin/rebalance", d.rebalance)
+		mux.HandleFunc("GET /admin/orders", d.listOrders)
 	}
-	return mux
+	return withCORS(mux, d.CORSOrigins)
+}
+
+// withCORS lets the listed browser origins (the demo UI on the funding service) call this
+// API. Only exact origins match; nothing is allowed when the list is empty.
+func withCORS(next http.Handler, origins []string) http.Handler {
+	allowed := make(map[string]bool, len(origins))
+	for _, o := range origins {
+		allowed[o] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && allowed[origin] {
+			h := w.Header()
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Add("Vary", "Origin")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			h.Set("Access-Control-Allow-Headers", "Content-Type")
+			h.Set("Access-Control-Max-Age", "600")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type orderJSON struct {
+	ID          string  `json:"id"`
+	Ticker      string  `json:"ticker"`
+	Side        string  `json:"side"`
+	Status      string  `json:"status"`
+	Reason      string  `json:"reason"`
+	Quantity    *string `json:"quantity"`
+	PriceAED    *string `json:"price_aed"`
+	NotionalAED string  `json:"notional_aed"`
+	CreatedAt   string  `json:"created_at"`
+	FilledAt    *string `json:"filled_at"`
+}
+
+// listOrders: GET /admin/orders?user_id=... (read-only, for the demo's behind-the-scenes view).
+func (d Deps) listOrders(w http.ResponseWriter, r *http.Request) {
+	userID := r.URL.Query().Get("user_id")
+	if !isUUID(userID) {
+		writeError(w, http.StatusBadRequest, "user_id must be a UUID")
+		return
+	}
+	if d.Orders == nil {
+		writeError(w, http.StatusNotImplemented, "orders not configured")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	list, err := d.Orders(ctx, userID)
+	if err != nil {
+		d.Log.Error("list orders failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not load orders")
+		return
+	}
+	out := make([]orderJSON, 0, len(list))
+	for _, o := range list {
+		j := orderJSON{
+			ID: o.ID, Ticker: o.Ticker, Side: o.Side, Status: o.Status, Reason: o.Reason,
+			NotionalAED: o.NotionalAED.StringFixed(orders.AEDPlaces),
+			CreatedAt:   o.CreatedAt.UTC().Format(time.RFC3339Nano),
+		}
+		if o.Status == store.StatusFilled {
+			q := o.Quantity.StringFixed(orders.QtyPlaces)
+			p := o.PriceAED.StringFixed(orders.AEDPlaces)
+			j.Quantity, j.PriceAED = &q, &p
+		}
+		if o.FilledAt != nil {
+			f := o.FilledAt.UTC().Format(time.RFC3339Nano)
+			j.FilledAt = &f
+		}
+		out = append(out, j)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user_id": userID, "orders": out})
+}
+
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // getPrices: GET /prices?tickers=VTI,BND -> {"currency":"AED","prices":{"VTI":"1000.00"}}.

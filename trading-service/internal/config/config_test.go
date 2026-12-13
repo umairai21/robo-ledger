@@ -45,3 +45,14 @@ func TestRejectsBadValues(t *testing.T) {
 		})
 	}
 }
+
+func TestCORSOrigins(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGINS", " http://localhost:8000 , http://127.0.0.1:8000,")
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CORSAllowOrigins) != 2 || c.CORSAllowOrigins[0] != "http://localhost:8000" {
+		t.Fatalf("origins = %q", c.CORSAllowOrigins)
+	}
+}
